@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mapa da Iluminação do Bairro</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+  <style>
+    :root{--bg:#0b1220;--panel:#111a2c;--muted:#6b7280;--text:#e5e7eb;--accent:#60a5fa;--green:#22c55e;--red:#ef4444;--yellow:#f59e0b;--chip:#1f2a44;}
+    *{box-sizing:border-box} html,body{height:100%;margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+    #app{display:grid;grid-template-columns:320px 1fr;grid-template-rows:100vh;gap:0}
+    #map{height:100vh;width:100%;}
+    #sidebar{padding:16px;border-right:1px solid #1b2742;background:linear-gradient(180deg,#0e172a,#0b1220);position:relative}
+    .brand{display:flex;align-items:center;gap:8px;margin-bottom:12px}.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px rgba(96,165,250,.8)}
+    h1{font-size:18px;margin:0}.muted{color:var(--muted);font-size:12px}
+    .card{background:var(--panel);border:1px solid #1f2a44;border-radius:16px;padding:12px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+    .stack{display:grid;gap:10px}.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .filters label{display:flex;align-items:center;gap:8px;background:var(--chip);border:1px solid #253354;padding:6px 10px;border-radius:999px;font-size:12px;cursor:pointer}
+    .filters input{accent-color:var(--accent)}
+    .legend{display:flex;gap:8px;flex-wrap:wrap}.legend .pill{display:flex;align-items:center;gap:6px;background:var(--chip);border:1px solid #253354;padding:6px 10px;border-radius:999px;font-size:12px}
+    .dot{width:10px;height:10px;border-radius:999px}.green{background:var(--green)}.red{background:var(--red)}.yellow{background:var(--yellow)}
+    input[type="text"], input[type="number"]{width:100%;padding:10px;border-radius:12px;border:1px solid #233153;background:#0c1426;color:var(--text)}
+    button, .btn{background:var(--accent);color:#0b1220;border:none;padding:10px 12px;border-radius:12px;font-weight:600;cursor:pointer}
+    button.ghost{background:transparent;color:var(--text);border:1px solid #2a3a60} button.warn{background:var(--red);color:white}
+    .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.small{font-size:12px}
+    .footer{position:absolute;left:16px;right:16px;bottom:16px}
+    @media (max-width: 900px){#app{grid-template-columns:1fr;grid-template-rows:auto 1fr}#sidebar{border-right:none;border-bottom:1px solid #1b2742}}
+    .leaflet-popup-content{margin:10px 12px}.popup-title{font-weight:700;margin-bottom:6px}
+    .status-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px;border-radius:999px;border:1px solid #203055;background:#0e1628;font-size:12px}
+    .popup-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+    .kbd{border:1px solid #2a3a60;background:#0f1a30;padding:2px 6px;border-radius:6px;font-size:12px}
+  </style>
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" class="stack">
+      <div class="brand">
+        <span class="dot"></span>
+        <div><h1>Mapa da Iluminação</h1><div class="muted">Bairro • Extensão universitária</div></div>
+      </div>
+
+      <section class="card stack" aria-labelledby="filtros">
+        <div class="row" id="filtros"><strong>Filtros</strong></div>
+        <div class="row filters" id="statusFilters">
+          <label><input type="checkbox" data-status="on" checked /> 🟢 Funcionando</label>
+          <label><input type="checkbox" data-status="off" checked /> 🔴 Apagado</label>
+          <label><input type="checkbox" data-status="intermitente" checked /> 🟡 Intermitente</label>
+        </div>
+        <input type="text" id="searchId" placeholder="Buscar por ID/nota (Enter)" />
+        <div class="legend" id="legendCounts"></div>
+        <div class="row"><button id="resetFilters" class="ghost">Limpar filtros</button></div>
+      </section>
+
+      <section class="card stack" aria-labelledby="dados">
+        <div class="row" id="dados"><strong>Dados</strong></div>
+        <div class="grid2">
+          <label class="btn" style="text-align:center;position:relative">
+            Importar JSON
+            <input id="importFile" type="file" accept=".json" style="position:absolute;inset:0;opacity:0;cursor:pointer" />
+          </label>
+          <button id="exportBtn">Exportar JSON</button>
+        </div>
+        <div class="small muted">Dica: use <span class="kbd">Ctrl</span>+<span class="kbd">Clique</span> no mapa para copiar coordenadas.</div>
+      </section>
+
+      <section class="card stack" aria-labelledby="coleta">
+        <div class="row" id="coleta"><strong>Adicionar/editar</strong></div>
+        <div class="grid2">
+          <input id="newId" type="text" placeholder="ID do poste" />
+          <select id="newStatus" style="width:100%;padding:10px;border-radius:12px;border:1px solid #233153;background:#0c1426;color:var(--text)">
+            <option value="on">Funcionando</option>
+            <option value="off">Apagado</option>
+            <option value="intermitente">Intermitente</option>
+          </select>
+        </div>
+        <div class="grid2">
+          <input id="newLat" type="number" step="any" placeholder="Latitude" />
+          <input id="newLng" type="number" step="any" placeholder="Longitude" />
+        </div>
+        <input id="newNote" type="text" placeholder="Nota (ex.: rua/esquina)" />
+        <button id="addBtn">Adicionar/Atualizar</button>
+      </section>
+
+      <div class="footer small muted">
+        Base cartográfica © OpenStreetMap. Feito com Leaflet. Código livre para uso acadêmico/comunitário.
+      </div>
+    </aside>
+    <div id="map" role="application" aria-label="Mapa com status de postes"></div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+
+  <script type="application/json" id="demo-data">[
+    {"id":"P-01","lat":-15.793889,"lng":-47.882778,"status":"on","note":"Praça Central","updatedAt":"2025-09-03T00:00:00Z"},
+    {"id":"P-02","lat":-15.7947,"lng":-47.8821,"status":"off","note":"Rua 3, esquina Rua A","updatedAt":"2025-09-03T00:00:00Z"},
+    {"id":"P-03","lat":-15.7928,"lng":-47.8833,"status":"intermitente","note":"Av. Principal, em frente ao mercado","updatedAt":"2025-09-03T00:00:00Z"}
+  ]</script>
+
+  <script>
+    const INITIAL_VIEW = { center: [-22.813082, -41.969254], zoom: 16 };
+    const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const ATTRIB = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contrib.';
+    const CITY_SERVICE_EMAIL = 'prefeitura@exemplo.gov.br';
+    const CITY_SERVICE_WHATS = '';
+
+    const statusMeta = {
+      on: { label: 'Funcionando', color: getComputedStyle(document.documentElement).getPropertyValue('--green').trim() },
+      off: { label: 'Apagado', color: getComputedStyle(document.documentElement).getPropertyValue('--red').trim() },
+      intermitente: { label: 'Intermitente', color: getComputedStyle(document.documentElement).getPropertyValue('--yellow').trim() },
+    };
+
+    let map, layerGroup;
+    let postes = [];
+    const markers = new Map();
+
+    init();
+
+    async function init(){
+      map = L.map('map', { zoomControl: true, preferCanvas: true }).setView(INITIAL_VIEW.center, INITIAL_VIEW.zoom);
+      L.tileLayer(TILE_URL, { attribution: ATTRIB, maxZoom: 20 }).addTo(map);
+      layerGroup = L.layerGroup().addTo(map);
+
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition((pos)=>{
+          const { latitude, longitude } = pos.coords;
+          map.setView([latitude, longitude], Math.max(map.getZoom(), 16));
+        }, ()=>{}, { enableHighAccuracy: true, timeout: 4000 });
+      }
+
+      try {
+        const res = await fetch('postes.json', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('Sem postes.json');
+        postes = await res.json();
+      } catch(e){
+        postes = JSON.parse(document.getElementById('demo-data').textContent);
+      }
+
+      renderAll();
+      bindUI();
+      map.on('contextmenu', (e)=>{
+        const { lat, lng } = e.latlng;
+        const text = `${lat.toFixed(6)}, ${lng.toFixed(6)}`;
+        navigator.clipboard?.writeText(text);
+        L.popup().setLatLng(e.latlng).setContent(`<div class="small">Coordenadas copiadas: <strong>${text}</strong></div>`).openOn(map);
+        document.getElementById('newLat').value = lat;
+        document.getElementById('newLng').value = lng;
+      });
+    }
+
+    function renderAll(){
+      layerGroup.clearLayers();
+      markers.clear();
+      postes.forEach(p => addOrUpdateMarker(p));
+      updateCounts();
+    }
+
+    function markerStyle(status){
+      const color = statusMeta[status]?.color || '#888';
+      return { radius: 9, color, fillColor: color, fillOpacity: 0.9, weight: 2 };
+    }
+
+    function popupHTML(p){
+      const meta = statusMeta[p.status] || { label: p.status };
+      const updated = p.updatedAt ? new Date(p.updatedAt).toLocaleString() : '—';
+      const mailLink = `mailto:${CITY_SERVICE_EMAIL}?subject=${encodeURIComponent(`Poste ${p.id} com problema`)}&body=${encodeURIComponent(`Olá,
+
+Registro situação do poste ${p.id}.
+Status atual: ${meta.label}.
+Localização: ${p.lat}, ${p.lng}.
+Nota: ${p.note || ''}.
+
+Enviado via Mapa de Iluminação.`)}`;
+      const whatsLink = CITY_SERVICE_WHATS ? `https://wa.me/${CITY_SERVICE_WHATS}?text=${encodeURIComponent(`Poste ${p.id} – ${meta.label}%0ALocal: ${p.lat}, ${p.lng}%0ANota: ${p.note || ''}`)}` : '';
+      return `
+        <div class="popup">
+          <div class="popup-title">Poste <strong>${p.id}</strong></div>
+          <div class="status-chip"><span class="dot ${p.status}"></span>${meta.label}</div>
+          ${p.note ? `<div class="small muted" style="margin-top:6px">${p.note}</div>`: ''}
+          <div class="small muted" style="margin-top:6px">Atualizado: ${updated}</div>
+          <div class="popup-actions">
+            <button class="ghost" data-action="set" data-id="${p.id}" data-status="on">Marcar 🟢</button>
+            <button class="ghost" data-action="set" data-id="${p.id}" data-status="off">Marcar 🔴</button>
+            <button class="ghost" data-action="set" data-id="${p.id}" data-status="intermitente">Marcar 🟡</button>
+            <button class="ghost" data-action="focus" data-lat="${p.lat}" data-lng="${p.lng}">Centralizar</button>
+            <a class="btn" href="${mailLink}">Email</a>
+            ${whatsLink ? `<a class="btn" href="${whatsLink}" target="_blank" rel="noopener">WhatsApp</a>` : ''}
+          </div>
+        </div>`;
+    }
+
+    function addOrUpdateMarker(p){
+      const existing = markers.get(p.id);
+      if (existing){
+        existing.setStyle(markerStyle(p.status));
+        existing.setLatLng([p.lat, p.lng]);
+        existing.bindPopup(popupHTML(p));
+        return existing;
+      }
+      const m = L.circleMarker([p.lat, p.lng], markerStyle(p.status));
+      m.bindPopup(popupHTML(p));
+      m.on('popupopen', (e)=>{
+        const container = e.popup.getElement();
+        container.querySelectorAll('[data-action="set"]').forEach(btn=>{
+          btn.addEventListener('click', ()=>{
+            const id = btn.getAttribute('data-id');
+            const status = btn.getAttribute('data-status');
+            updateStatus(id, status);
+            e.popup.setContent(popupHTML(getPostById(id)));
+          }, { once: true });
+        });
+        const focusBtn = container.querySelector('[data-action="focus"]');
+        if (focusBtn){
+          focusBtn.addEventListener('click', ()=>{
+            const lat = parseFloat(focusBtn.getAttribute('data-lat'));
+            const lng = parseFloat(focusBtn.getAttribute('data-lng'));
+            map.setView([lat, lng], Math.max(map.getZoom(), 18), { animate: true });
+          }, { once: true });
+        }
+      });
+      m.addTo(layerGroup);
+      markers.set(p.id, m);
+      return m;
+    }
+
+    function updateStatus(id, status){
+      const p = getPostById(id);
+      if (!p) return;
+      p.status = status;
+      p.updatedAt = new Date().toISOString();
+      const m = markers.get(id);
+      if (m){ m.setStyle(markerStyle(status)); m.bindPopup(popupHTML(p)); }
+      updateCounts();
+    }
+
+    function getPostById(id){ return postes.find(x => String(x.id) === String(id)); }
+
+    function upsertPost(newP){
+      const idx = postes.findIndex(x => String(x.id) === String(newP.id));
+      if (idx >= 0) postes[idx] = { ...postes[idx], ...newP, updatedAt: new Date().toISOString() };
+      else postes.push({ ...newP, updatedAt: new Date().toISOString() });
+      addOrUpdateMarker(getPostById(newP.id));
+      updateCounts();
+    }
+
+    function bindUI(){
+      document.getElementById('addBtn').addEventListener('click', ()=>{
+        const id = document.getElementById('newId').value.trim();
+        const status = document.getElementById('newStatus').value;
+        const lat = parseFloat(document.getElementById('newLat').value);
+        const lng = parseFloat(document.getElementById('newLng').value);
+        const note = document.getElementById('newNote').value.trim();
+        if (!id || !Number.isFinite(lat) || !Number.isFinite(lng)){ alert('Preencha ID, latitude e longitude.'); return; }
+        upsertPost({ id, status, lat, lng, note });
+        map.setView([lat, lng], Math.max(map.getZoom(), 18));
+      });
+
+      document.getElementById('exportBtn').addEventListener('click', ()=>{
+        const blob = new Blob([JSON.stringify(postes, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a'); a.href = url; a.download = 'postes.json'; a.click(); URL.revokeObjectURL(url);
+      });
+
+      document.getElementById('importFile').addEventListener('change', async (e)=>{
+        const file = e.target.files?.[0]; if (!file) return;
+        try{
+          const text = await file.text(); const arr = JSON.parse(text);
+          if (!Array.isArray(arr)) throw new Error('JSON deve ser uma lista de postes');
+          postes = arr; renderAll();
+        }catch(err){ alert('Arquivo inválido: ' + err.message); }
+        e.target.value = '';
+      });
+
+      document.querySelectorAll('#statusFilters input[type="checkbox"]').forEach(cb=> cb.addEventListener('change', applyFilters));
+
+      const search = document.getElementById('searchId'); search.addEventListener('keydown', (e)=>{ if (e.key === 'Enter') applyFilters(); });
+
+      document.getElementById('resetFilters').addEventListener('click', ()=>{
+        document.querySelectorAll('#statusFilters input').forEach(cb=> cb.checked = true);
+        document.getElementById('searchId').value = ''; applyFilters();
+      });
+    }
+
+    function applyFilters(){
+      const allowed = new Set(Array.from(document.querySelectorAll('#statusFilters input:checked')).map(cb=>cb.dataset.status));
+      const term = document.getElementById('searchId').value.trim().toLowerCase();
+
+      postes.forEach(p=>{
+        const m = markers.get(p.id); if (!m) return;
+        const matchesStatus = allowed.has(p.status);
+        const hay = `${p.id} ${p.note || ''}`.toLowerCase();
+        const matchesTerm = term === '' || hay.includes(term);
+        const visible = matchesStatus && matchesTerm;
+        m.setStyle({ ...markerStyle(p.status), opacity: visible?1:0, fillOpacity: visible?0.9:0 });
+        if (!visible && m.isPopupOpen()) m.closePopup();
+      });
+
+      updateCounts();
+    }
+
+    function updateCounts(){
+      const counts = postes.reduce((acc,p)=>{ acc[p.status] = (acc[p.status]||0)+1; return acc; }, {});
+      const total = postes.length;
+      const el = document.getElementById('legendCounts');
+      el.innerHTML = `
+        <span class="pill"><span class="dot green"></span>${counts.on||0} ok</span>
+        <span class="pill"><span class="dot red"></span>${counts.off||0} apag.</span>
+        <span class="pill"><span class="dot yellow"></span>${counts.intermitente||0} inter.</span>
+        <span class="pill">Total: ${total}</span>`;
+    }
+  </script>
+</body>
+</html>

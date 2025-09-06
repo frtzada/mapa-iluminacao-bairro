@@ -1,0 +1,26 @@
+[
+  {
+    "id": "P-01",
+    "lat": -15.793889,
+    "lng": -47.882778,
+    "status": "on",
+    "note": "Praça Central",
+    "updatedAt": "2025-09-03T00:00:00Z"
+  },
+  {
+    "id": "P-02",
+    "lat": -15.7947,
+    "lng": -47.8821,
+    "status": "off",
+    "note": "Rua 3, esquina Rua A",
+    "updatedAt": "2025-09-03T00:00:00Z"
+  },
+  {
+    "id": "P-03",
+    "lat": -15.7928,
+    "lng": -47.8833,
+    "status": "intermitente",
+    "note": "Av. Principal, em frente ao mercado",
+    "updatedAt": "2025-09-03T00:00:00Z"
+  }
+]
